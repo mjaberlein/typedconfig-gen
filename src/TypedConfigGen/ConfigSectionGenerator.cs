@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using TypedConfigGen.Emission;
 
 namespace TypedConfigGen;
 
@@ -97,19 +98,20 @@ public sealed class ConfigSectionGenerator : IIncrementalGenerator
         source.AppendLine("{");
         foreach (var property in properties)
         {
-            source.AppendLine("    public " + property.ClrType + " " + property.Name + " { get; init; } = " + property.DefaultLiteral + ";");
+            source.AppendLine(PropertyEmitter.Declaration(property));
         }
 
         source.AppendLine();
         source.AppendLine("    public static " + section.TypeName +
                           " FromConfiguration(global::Microsoft.Extensions.Configuration.IConfiguration configuration)");
         source.AppendLine("    {");
-        source.AppendLine("        var section = configuration.GetSection(" + Quote(section.SectionName) + ");");
+        source.AppendLine("        var section = configuration.GetSection(" + PropertyEmitter.Quote(section.SectionName) + ");");
         source.AppendLine("        return new " + section.TypeName);
         source.AppendLine("        {");
         for (var i = 0; i < properties.Count; i++)
         {
-            source.AppendLine("            " + properties[i].Name + " = " + ReadExpression(properties[i], i) + ",");
+            source.AppendLine("            " + properties[i].Name + " = " +
+                              PropertyEmitter.ReadExpression(properties[i], section.SectionName, i) + ",");
         }
 
         source.AppendLine("        };");
@@ -122,25 +124,6 @@ public sealed class ConfigSectionGenerator : IIncrementalGenerator
 
         context.AddSource(hintName, SourceText.From(source.ToString(), Encoding.UTF8));
     }
-
-    private static string ReadExpression(ConfigProperty property, int index)
-    {
-        var key = Quote(property.Name);
-        return property.Kind switch
-        {
-            ConfigValueKind.Integer =>
-                "global::System.Int32.TryParse(section[" + key + "], global::System.Globalization.NumberStyles.Integer, " +
-                "global::System.Globalization.CultureInfo.InvariantCulture, out var v" + index + ") ? v" + index + " : " + property.DefaultLiteral,
-            ConfigValueKind.Number =>
-                "global::System.Double.TryParse(section[" + key + "], global::System.Globalization.NumberStyles.Float, " +
-                "global::System.Globalization.CultureInfo.InvariantCulture, out var v" + index + ") ? v" + index + " : " + property.DefaultLiteral,
-            ConfigValueKind.Boolean =>
-                "global::System.Boolean.TryParse(section[" + key + "], out var v" + index + ") ? v" + index + " : " + property.DefaultLiteral,
-            _ => "section[" + key + "] ?? " + property.DefaultLiteral,
-        };
-    }
-
-    private static string Quote(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
 
     private sealed class SectionModel
     {
